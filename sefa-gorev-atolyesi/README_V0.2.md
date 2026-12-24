@@ -4,7 +4,7 @@ Evrensel proje kumandası; plan ve iş yürütme bulutta. Android'de onaylı pro
 ## Önkoşullar
 - Gerçek özel kontrol deposu, açık kontrol PR, sürümlü proje listesi ve `sefa-control/state.json`. Denetleyici Sefa tarafında ayrıca kurulmalıdır; bu aday APK onu dağıtmaz.
 - Kişisel, kısıtlı GitHub App kurulumu (yalnız ilgili kontrol deposu, Pull requests yazma, Contents okuma, Metadata okuma). Resmî device authorization açık, süreli kullanıcı token'ı zorunlu. Client ID gizli değildir. Parola, PAT, client secret uygulamaya girilmez. Telefon GitHub'ın resmî sayfasındaki tek kullanımlık kodla yetki verir. Doğrudan ChatGPT API, UI tıklama otomasyonu veya sınırlama aşma yok.
-- Test modu yalnız `sedathut-sys/mini-uygulama-atolyesi` PR #1'e zararsız `SEFA_TEST_V1|UUID` gönderir. Gerçek komut olmadığı için üretim başlamaz. Sunucu test yanıtı ayrıca doğrulanmalıdır.
+- Test modu doğrulanmış özel kontrol PR’ına veya önceden belirlenmiş genel test PR #1’e zararsız `SEFA_TEST_V1|UUID` gönderir. Gerçek komut olmadığı için üretim başlamaz. Sunucu test yanıtı ayrıca doğrulanmalıdır.
 - Özel kontrol kanalının erişim doğrulaması yapılır; aktif proje kapsamı değiştirilemez. Durum doğrulanmadığında Play kapalıdır.
 - Bildirimler Android izinli 15 dk asgari periyodik eşitlemeyle gelir; kesin veya gerçek zamanlı push değildir. Telefon kapandığında bulut işinin sürmesi, denetleyicinin desteklenen çalışma imkânına bağlıdır.
 
