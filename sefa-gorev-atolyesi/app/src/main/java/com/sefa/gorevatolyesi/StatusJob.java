@@ -15,9 +15,10 @@ public class StatusJob extends JobService {
   }
   static synchronized void accept(Context c,JSONObject state,boolean notify)throws Exception{
     android.content.SharedPreferences p=SecretStore.prefs(c);
+    if(p.getBoolean("test",true)||!state.getString("control_repo").equalsIgnoreCase(p.getString("repo",""))||state.getInt("control_pr")!=p.getInt("pr",0))throw new IllegalStateException("Kontrol hedefi değişti.");
     long seq=state.getLong("sequence"),prev=p.getLong("last_seq",-1);
     // State belongs to the currently configured control repo only. Reject older revisions.
-    if(seq<prev)return;
+    if(seq<prev)throw new IllegalStateException("Eski durum kaydı.");
     int completed=state.getInt("completed");
     String status=state.getString("status"),old=p.getString("last_status","");
     int oldCompleted=p.getInt("last_completed",0);
