@@ -23,6 +23,12 @@ Durum: tasarım / bağlantı ön doğrulaması. v0.1 çevrimdışı prototip kor
 - Bir kez sinyalin GitHub tarafından alındığı doğrulanmışsa telefon kapanabilir, kilitlenebilir veya başka uygulama kullanılabilir. Telefon tekrar açıldığında son doğrulanmış bulut durumunu okur. Ağ kesintisinde sinyalin ulaşması garanti edilmez; kimlikli komut kaydı kontrol edilmeden yeniden gönderilmez.
 - Gerçek bağlantı ve izinler, güvenli arka plan çalışması ve süre sınırları uçtan uca test edilmedikçe hazır sayılmaz. Telefonun kapalı olması, sunucu/hesap sınırlarını kaldırmaz.
 
+## Tamamlanma bildirimi (24.12.2026)
+- Sefa her biten görevde doğrulanmış sonucu, görev ID'sini, test/kanıt bağlantısını, ilerlemeyi ve bir sonraki durumu özel kontrol kaydına yazar. Başlatma isteğinin alınması ile tamamlanması farklı olaylardır.
+- Android paneli açılışta ve ön planda uzak durumu yeniler. Kullanıcı bildirim izni verirse desteklenen Android arka plan eşitlemesiyle, ekran kilitliyken de yeni doğrulanmış DONE/BLOCKED/PAUSED durumlarını bildirim olarak gösterebilir. Arka plan eşitlemesinin anlık veya kesin aralıklı olması garanti değildir.
+- Her görev sonucunda benzersiz olay ID ve son görülen olay numarası; yeniden başlatmada aynı bildirimin yinelenmesini engelle. Başarı bildirimi yalnız gerçek kanıt sonrasında gösterilir; bağlantı yokken başarı tahmin edilmez.
+- Gerçek zamanlı uzak push bildirimi ayrı altyapı ve fiziksel cihaz testi gerektirir. İlk sürümde bulut durum kaydı + desteklenen cihaz eşitlemesi; istenirse sonradan yetkilendirilmiş push. Dot sohbetine gelen sonuç mesajı APK bildiriminin alındığını kanıtlamaz.
+
 ## Bağlantı
 1. Bir ayrı özel kontrol deposunda tek kontrol çekme isteği (PR) ve sürümlü plan/durum dosyaları; üretim depolarına otomatik merge/yayın yok.
 2. Resmî GitHub App: yalnız kontrol deposuna, Pull requests read/write ve gerekli en az okuma yetkisi. Telefon tarayıcısında yetkilendirme, PKCE ve kısa ömürlü belirteçler. Parola, kullanıcı PAT'si, gömülü secret veya ChatGPT oturum çerezi yok. Token Android Keystore korumasıyla tutulur; log/yedeklere girmez. Kayıt/kurulum ve callback gerçek cihazda doğrulanmadan etkinleştirilmez.
