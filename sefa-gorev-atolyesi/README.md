@@ -1,0 +1,4 @@
+# Sefa Görev Atölyesi 0.1
+Android'de yerel görev kuyruğu prototipi. Bir işi, gerçek test raporu ve commit kimliği olmadan tamamlandı olarak işaretleyemez. PASS sonrası sonraki görev hazır olur; FAIL/BLOCKED kuyruğu durdurur. Yerel kayıt ve JSON yedek.
+Uygulama **Sefa/Dot ile otomatik ağ bağlantısı veya mesaj gönderimi yapmaz**. Komutu kopyala/paylaş düğmesiyle kullanıcı ilgili sohbeti seçip kendisi gönderir ve dönen yapılandırılmış raporu yapıştırır. Commit/test metni biçim ve görev ID açısından kontrol edilir; bağımsız GitHub doğrulaması değildir. Otomatik Android dokunma, AccessibilityService, banka/kimlik verisi, API anahtarı, Internet ve arka plan izinleri yok. Üretim koduna dokunulmaz.
+Kurulum: Android 8.0+ (API 26), bağımsız paket com.sefa.gorevatolyesi. Bu test APK'sıdır, Play Store yayını değildir.
