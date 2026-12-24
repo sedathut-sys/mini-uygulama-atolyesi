@@ -41,8 +41,7 @@ final class GithubBridge {
     String login=me.getString("login");
     if(!r.getJSONObject("owner").getString("login").equalsIgnoreCase(login))throw new IOException("Yalnız kendi depon.");
     if(!r.getString("full_name").equalsIgnoreCase(repo)||pr<1)throw new IOException("Depo eşleşmedi.");
-    if(test){if(!repo.equalsIgnoreCase(SANDBOX)||pr!=SANDBOX_PR)throw new IOException("Yalnız test kanalı.");}
-    else if(!r.getBoolean("private"))throw new IOException("Gerçek iş komutları özel kontrol deposu gerektirir.");
+    if(!r.getBoolean("private")&&!(test&&repo.equalsIgnoreCase(SANDBOX)&&pr==SANDBOX_PR))throw new IOException("Gerçek iş ve özel bağlantı testi için özel kontrol deposu gerekli.");
     JSONObject p=new JSONObject(request("api.github.com","/repos/"+repo+"/pulls/"+pr,"GET",token,null,null));
     if(!p.getString("state").equals("open")||p.getJSONObject("user").getLong("id")!=me.getLong("id")||!p.getJSONObject("base").getJSONObject("repo").getString("full_name").equalsIgnoreCase(repo))throw new IOException("Kontrol PR doğrulanamadı.");
     return me;
