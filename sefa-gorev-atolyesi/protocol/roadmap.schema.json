@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sefa universal project roadmap v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "title",
+    "profile",
+    "revision",
+    "approval",
+    "goal",
+    "fixed_rules",
+    "limits",
+    "tasks"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "project_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profile": {
+      "enum": [
+        "software",
+        "game",
+        "video",
+        "research",
+        "design",
+        "other"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "approval": {
+      "enum": [
+        "DRAFT",
+        "APPROVED",
+        "SUPERSEDED"
+      ]
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fixed_rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_minutes",
+        "max_try",
+        "max_cost_minor",
+        "currency",
+        "max_credits",
+        "allow_publish",
+        "allow_delete"
+      ],
+      "properties": {
+        "max_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "max_try": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "max_cost_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "max_credits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allow_publish": {
+          "type": "boolean"
+        },
+        "allow_delete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "action",
+          "title",
+          "depends_on",
+          "acceptance",
+          "evidence",
+          "requires_review"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_-]{1,64}$"
+          },
+          "action": {
+            "enum": [
+              "inspect",
+              "plan",
+              "implement",
+              "generate_visual",
+              "edit_media",
+              "test",
+              "research",
+              "design",
+              "archive",
+              "review",
+              "report",
+              "other"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "depends_on": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "acceptance": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "enum": [
+                "test_result",
+                "commit",
+                "file_sha256",
+                "source_url",
+                "quality_report",
+                "time_range",
+                "credit_receipt",
+                "approval_record",
+                "other"
+              ]
+            }
+          },
+          "requires_review": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}
