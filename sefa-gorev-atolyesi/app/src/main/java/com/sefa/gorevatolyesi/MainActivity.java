@@ -16,7 +16,9 @@ public class MainActivity extends Activity {
   static final int BG=0xff0b1421,CARD=0xff19293a,LIGHT=0xffedf5ff,MUTED=0xffb7c9da,BLUE=0xff5caaf8,GREEN=0xff53dca1,AMBER=0xfff4c46f;
   final ExecutorService io=Executors.newSingleThreadExecutor();
   LinearLayout root,technical;TextView connection,progress,detail,statusTitle,controlHint,planHint;ProgressBar progressBar;Spinner projects;EditText minutes,tasks;Button play,pause,resume,stop,refresh,test,authButton,settingsToggle;
-  JSONObject state;boolean busy=false; volatile boolean destroyed=false,authCancelled=false;String authHint="";
+  JSONObject state;boolean busy=false,foreground=false; volatile boolean destroyed=false,authCancelled=false;String authHint="";
+  final Handler uiHandler=new Handler(Looper.getMainLooper()); int refreshFailures=0; final ArrayList<String> visibleProjectIds=new ArrayList<>();
+  final Runnable poll=new Runnable(){public void run(){if(destroyed||!foreground)return;boolean pending=!p().getString("pending_nonce","").isEmpty();if(UiStatus.shouldPoll(foreground,busy,hasAuth(),p().getBoolean("test",true),pending,lastKnownStatus()))refresh(true);uiHandler.postDelayed(this,UiStatus.intervalMs(refreshFailures));}};
   SharedPreferences p(){return SecretStore.prefs(this);}
   int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
   GradientDrawable round(int color){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(14));return g;}
@@ -26,7 +28,11 @@ public class MainActivity extends Activity {
   LinearLayout row(LinearLayout parent){LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
   LinearLayout column(LinearLayout parent){LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);parent.addView(c,lp);return c;}
   void control(Button b,boolean enabled,int color){b.setEnabled(enabled);b.setBackground(round(enabled?color:0xff293648));b.setTextColor(enabled?LIGHT:0xff8796a8);b.setAlpha(enabled?1f:.86f);}
-  String statusTr(ControlProtocol.State s){switch(s){case RUNNING:return "Çalışıyor";case PAUSED:return "Duraklatıldı";case STOPPED:return "Durduruldu";case BLOCKED:return "Engellendi";case DONE:return "Tamamlandı";default:return "Hazır";}}
+  boolean hasAuth(){return p().getLong("token_exp",0)>System.currentTimeMillis()&&p().contains("token_enc");}
+  ControlProtocol.State lastKnownStatus(){try{JSONObject x=state;if(x==null){String old=p().getString("last_state","");if(!old.isEmpty())x=new JSONObject(old);}return x==null?null:ControlProtocol.State.valueOf(x.getString("status"));}catch(Exception ignored){return null;}}
+  String timeLabel(String value){try{return java.time.Instant.parse(value).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"));}catch(Exception e){return value;}}
+  void updatePlanHint(){try{if(state==null){planHint.setText("Bağlantı doğrulanınca projeler görünür.");return;}int pos=projects.getSelectedItemPosition();JSONArray list=state.getJSONArray("projects");if(pos<0||pos>=list.length()){planHint.setText("Onaylı proje seç.");return;}JSONObject q=list.getJSONObject(pos);planHint.setText("Onaylı plan r"+q.getInt("revision")+" • En çok "+q.optInt("max_minutes",600)+" dk / "+q.optInt("max_tasks",200)+" görev");}catch(Exception e){planHint.setText("Plan sınırı doğrulanamadı.");}}
+
   EditText field(LinearLayout box,String hint,String val,boolean numeric){EditText e=new EditText(this);e.setHint(hint);e.setText(val);e.setTextColor(LIGHT);e.setHintTextColor(MUTED);e.setSingleLine();if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);box.addView(e);return e;}
   void message(String s){detail.setText(s);}
   @Override public void onCreate(Bundle saved){super.onCreate(saved);if(!p().contains("client_id"))p().edit().putString("client_id","Iv23litnIj8sQdqXBmWB").putString("repo","sedathut-sys/Sefa-Gorev-Kontrol").putInt("pr",1).putBoolean("test",false).commit();getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
@@ -43,7 +49,7 @@ public class MainActivity extends Activity {
     detail=text(dashboard,"Bağlantının durumunu burada göreceksin.",13,MUTED,false);
     refresh=btn(dashboard,"↻ Durumu yenile",this::refresh);
     LinearLayout controls=card();text(controls,"ONAYLI PROJE",13,BLUE,true);
-    projects=new Spinner(this);projects.setBackgroundColor(0xff243b50);controls.addView(projects,new LinearLayout.LayoutParams(-1,dp(48)));
+    projects=new Spinner(this);projects.setBackgroundColor(0xff243b50);controls.addView(projects,new LinearLayout.LayoutParams(-1,dp(48)));projects.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> parent,View v,int position,long id){if(planHint!=null)updatePlanHint();}public void onNothingSelected(AdapterView<?> parent){}});
     planHint=text(controls,"Onaylı yol haritası bekleniyor.",12,MUTED,false);
     LinearLayout limits=row(controls),ml=column(limits),tl=column(limits);
     text(ml,"Süre (dakika)",13,MUTED,true);minutes=field(ml,"1–600","5",true);
@@ -64,8 +70,9 @@ public class MainActivity extends Activity {
     text(root,"V0.3 aday • İşler bulutta, telefon yalnız kumanda.",12,MUTED,false);
     show();
   }
-  @Override protected void onResume(){super.onResume();if(detail!=null&&!busy&&!p().getBoolean("test",true)&&p().contains("token_enc"))refresh();}
-  @Override protected void onDestroy(){destroyed=true;io.shutdownNow();super.onDestroy();}
+  @Override protected void onResume(){super.onResume();foreground=true;uiHandler.removeCallbacks(poll);if(detail!=null&&!busy&&!p().getBoolean("test",true)&&hasAuth())refresh(true);uiHandler.postDelayed(poll,UiStatus.intervalMs(refreshFailures));}
+  @Override protected void onPause(){foreground=false;uiHandler.removeCallbacks(poll);super.onPause();}
+  @Override protected void onDestroy(){destroyed=true;foreground=false;uiHandler.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
   void enableNotifications(){if(p().getBoolean("test",true)){message("Canlı özel kontrol deposu gerekli.");return;}StatusJob.configure(this,true);message("Bildirim eşitlemesi açıldı; Android zamanlaması anlık değildir.");}
   @Override public void onRequestPermissionsResult(int r,String[] perms,int[] g){super.onRequestPermissionsResult(r,perms,g);if(r==7&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)enableNotifications();}
   void settings(){if(busy)return;LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),dp(8));
@@ -75,7 +82,8 @@ public class MainActivity extends Activity {
     }catch(Exception e){Toast.makeText(this,"Ayarları kontrol et.",Toast.LENGTH_SHORT).show();}}));d.show();}
   String token()throws Exception{String t=SecretStore.load(this);if(t==null)throw new Exception("GitHub yetkilendirmesi gerekli.");return t;}
   interface Work{void run()throws Exception;}
-  void run(Work w){if(busy)return;busy=true;show();io.submit(()->{try{w.run();}catch(Exception e){String msg=e instanceof GithubBridge.HttpFailure?e.getMessage():"Bağlantı ya da doğrulama tamamlanamadı.";post(()->message(msg));}finally{post(()->{busy=false;show();});}});}
+  void run(Work w){run(w,false);}
+  void run(Work w,boolean readOnly){if(busy)return;busy=true;show();io.submit(()->{try{w.run();if(readOnly)post(()->refreshFailures=0);}catch(Exception e){String msg=e instanceof GithubBridge.HttpFailure?"GitHub bağlantı hatası ("+((GithubBridge.HttpFailure)e).status+")":"Bağlantı doğrulanamadı. Son kayıt güncel olmayabilir.";post(()->{state=null;if(readOnly)refreshFailures=Math.min(2,refreshFailures+1);message(msg+(!p().getString("pending_nonce","").isEmpty()?" Emir sonucu belirsiz; yeniden gönderme.":""));});}finally{post(()->{busy=false;show();});}});}
   void post(Runnable r){runOnUiThread(()->{if(!destroyed)r.run();});}
   void authorize(){String id=p().getString("client_id","");if(id.isEmpty()){settings();return;}authCancelled=false;run(()->{
     JSONObject d=GithubBridge.device(id);String code=d.getString("user_code"),device=d.getString("device_code"),url=d.getString("verification_uri");if(!"https://github.com/login/device".equals(url))throw new Exception("Yetkilendirme adresi geçersiz.");
@@ -89,7 +97,10 @@ public class MainActivity extends Activity {
       JSONObject initial=null;if(!p().getBoolean("test",true)){try{initial=GithubBridge.state(p().getString("repo",""),p().getInt("pr",0),access);StatusJob.accept(this,initial,false);}catch(Exception ignored){}}final JSONObject ready=initial;post(()->{authHint="";state=ready;message("Yetkilendirme tamamlandı. "+(ready!=null?"Özel kontrol kanalı doğrulandı.":"Durumu yenile."));});return;
     }throw new Exception("Yetkilendirme süresi doldu.");
   });}
-  void refresh(){if(p().getBoolean("test",true)){message("Test modunda canlı görev durumu yok.");return;}run(()->{JSONObject s=GithubBridge.state(p().getString("repo",""),p().getInt("pr",0),token());StatusJob.accept(this,s,false);post(()->{state=s;message("Son doğrulanmış uzak kayıt: "+s.optString("updated_at")+" • "+s.optString("last_test")+(p().getString("pending_nonce","").isEmpty()?"":" • Sinyal onayı bekleniyor."));});});}
+  void refresh(){refresh(false);}
+  void refresh(boolean automatic){if(p().getBoolean("test",true)){if(!automatic)message("Test modunda canlı görev durumu yok.");return;}if(!hasAuth()){if(!automatic)message("GitHub yetkilendirmesi gerekli.");return;}
+    run(()->{JSONObject s=GithubBridge.state(p().getString("repo",""),p().getInt("pr",0),token());StatusJob.accept(this,s,false);post(()->{state=s;String active=s.optString("active_task","");String note=s.optString("last_test","");String reason=s.optString("last_reason","");message("Son kontrol: "+timeLabel(s.optString("updated_at"))+(active.isEmpty()?"":"  •  "+active)+(note.isEmpty()?"":"\n"+note)+(!p().getString("pending_nonce","").isEmpty()?"\nEmir onayı bekleniyor.":reason.equals("REJECTED")?"\nSon emir kabul edilmedi.":""));});},true);
+  }
   void testSignal(){run(()->{String u=UUID.randomUUID().toString();long id=GithubBridge.send(p().getString("repo",""),p().getInt("pr",0),token(),ControlProtocol.command(ControlProtocol.Action.TEST,null,0,null,0,0,u),true);post(()->message("Test sinyali GitHub'a yazıldı (#"+id+"). Sefa'nın alması ayrı doğrulanır."));});}
   void send(ControlProtocol.Action a){if(busy||state==null||p().getBoolean("test",true))return;try{
     String repo=p().getString("repo","");int pr=p().getInt("pr",0);JSONObject shown=state;
@@ -103,27 +114,26 @@ public class MainActivity extends Activity {
       if(!p().getString("pending_nonce","").isEmpty()&&a!=ControlProtocol.Action.STOP)throw new Exception("Önceki komut sonucu belirsiz.");
       // Record before POST; do not blindly retry an uncertain write.
       if(!p().edit().putString("pending_nonce",nonce).commit())throw new Exception("Yerel kayıt başarısız.");
-      long id=GithubBridge.send(repo,pr,t,command,false);post(()->{state=null;message("Komut GitHub'a ulaştı (#"+id+"). Sefa onayı için durum yenile.");});
+      long id=GithubBridge.send(repo,pr,t,command,false);post(()->{state=null;message("Emir ulaştı. Sefa onayı bekleniyor; tekrar basma.");});
     });
   }catch(Exception e){message("Onaylı proje, oturum ve 1–600 dakika / 1–200 görev gerekli.");}}
   void show(){if(projects==null)return;
-    boolean sandbox=p().getBoolean("test",true),auth=p().getLong("token_exp",0)>System.currentTimeMillis()&&p().contains("token_enc");
+    boolean sandbox=p().getBoolean("test",true),auth=hasAuth();
     boolean pending=!p().getString("pending_nonce","").isEmpty(),verified=state!=null&&!sandbox&&!busy&&auth;
     connection.setText((sandbox?"TEST KANALI":auth?"● Güvenli oturum mevcut":"○ GitHub bağlantısı gerekli")+(busy?"  •  İşlem sürüyor":""));
     connection.setTextColor(auth?GREEN:AMBER);authButton.setVisibility(auth?View.GONE:View.VISIBLE);
     control(refresh,!busy&&auth&&!sandbox,0xff285981);control(test,!busy&&auth,0xff285981);
-    ControlProtocol.State ss=ControlProtocol.State.IDLE;ArrayList<String> names=new ArrayList<>();int prior=projects.getSelectedItemPosition();JSONObject shown=state;
+    ControlProtocol.State ss=ControlProtocol.State.IDLE;ArrayList<String> names=new ArrayList<>(),ids=new ArrayList<>();int prior=projects.getSelectedItemPosition();String priorId=prior>=0&&prior<visibleProjectIds.size()?visibleProjectIds.get(prior):"";JSONObject shown=state;
     boolean stale=false;try{if(shown==null){String old=p().getString("last_state","");if(!old.isEmpty()){shown=new JSONObject(old);stale=true;}}if(shown!=null){
-      ss=ControlProtocol.State.valueOf(shown.getString("status"));int done=shown.getInt("completed"),total=shown.getInt("total");int percent=total>0?(100*done)/total:0;
-      statusTitle.setText((stale?"Son kayıt: ":"")+statusTr(ss));statusTitle.setTextColor(ss==ControlProtocol.State.BLOCKED?AMBER:ss==ControlProtocol.State.DONE?GREEN:LIGHT);
+      ss=ControlProtocol.State.valueOf(shown.getString("status"));int done=shown.getInt("completed"),total=shown.getInt("total");int percent=UiStatus.percent(done,total);
+      statusTitle.setText((stale?"Son kayıt: ":"")+UiStatus.label(ss));statusTitle.setTextColor(ss==ControlProtocol.State.BLOCKED?AMBER:ss==ControlProtocol.State.DONE?GREEN:LIGHT);
       progress.setText(done+" / "+total+" görev  •  %"+percent);progressBar.setProgress(percent);
-      if(state!=null){JSONArray list=state.getJSONArray("projects");for(int i=0;i<list.length();i++)names.add(list.getJSONObject(i).getString("title"));}
+      if(state!=null){JSONArray list=state.getJSONArray("projects");for(int i=0;i<list.length();i++){JSONObject item=list.getJSONObject(i);names.add(item.getString("title"));ids.add(item.getString("id"));}}
     }else{statusTitle.setText(auth?"Durum bekleniyor":"Bağlantı bekleniyor");statusTitle.setTextColor(LIGHT);progress.setText("0 / 0 görev");progressBar.setProgress(0);}}
     catch(Exception e){verified=false;statusTitle.setText("Durum doğrulanamadı");statusTitle.setTextColor(AMBER);}
     if(pending){statusTitle.setText("Komut onayı bekleniyor");statusTitle.setTextColor(AMBER);}
     if(names.isEmpty()){names.add("Onaylı proje bekleniyor");verified=false;}
-    ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names);projects.setAdapter(adapter);if(prior>=0&&prior<names.size())projects.setSelection(prior);
-    planHint.setText(state==null?"Bağlantı doğrulanınca projeler görünür.":"Onaylı projeni seç ve süre/görev sınırını belirle.");
+    visibleProjectIds.clear();visibleProjectIds.addAll(ids);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names);projects.setAdapter(adapter);int newIndex=ids.indexOf(priorId);if(newIndex<0&&shown!=null)newIndex=ids.indexOf(shown.optString("active_project"));if(newIndex>=0)projects.setSelection(newIndex);updatePlanHint();
     boolean canStart=verified&&!pending&&ControlProtocol.allowed(ControlProtocol.Action.START,ss);
     boolean canResume=verified&&!pending&&ControlProtocol.allowed(ControlProtocol.Action.RESUME,ss);
     play.setText(ss==ControlProtocol.State.DONE||ss==ControlProtocol.State.STOPPED?"▶ Yeni çalışma başlat":"▶ Başlat");
