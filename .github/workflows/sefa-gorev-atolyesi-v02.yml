@@ -1,0 +1,92 @@
+name: Sefa Gorev Atolyesi v0.2
+on:
+  push:
+    branches: ['sefa-gorev-atolyesi-v02']
+    paths: ['sefa-gorev-atolyesi/**', '.github/workflows/sefa-gorev-atolyesi-v02.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sefa-gorev-atolyesi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Unit tests
+        run: |
+          mkdir -p build-test
+          javac -d build-test app/src/main/java/com/sefa/gorevatolyesi/{ControlProtocol,TaskQueue}.java tests/{ControlProtocolTest,QueueTest}.java
+          java -cp build-test com.sefa.gorevatolyesi.ControlProtocolTest
+          java -cp build-test com.sefa.gorevatolyesi.QueueTest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-disabled: true
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Build test APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK and narrow permissions
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p delivery
+          cp app/build/outputs/apk/debug/app-debug.apk delivery/Sefa-Gorev-Atolyesi-v0.2.apk
+          APK=delivery/Sefa-Gorev-Atolyesi-v0.2.apk
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/aapt" dump badging "$APK" | tee delivery/badging.txt
+          grep -F "package: name='com.sefa.gorevatolyesi.v02' versionCode='2' versionName='0.2'" delivery/badging.txt
+          grep -F "targetSdkVersion:'36'" delivery/badging.txt
+          "$BT/aapt" dump permissions "$APK" | tee delivery/permissions.txt
+          for name in INTERNET ACCESS_NETWORK_STATE POST_NOTIFICATIONS; do grep -F "android.permission.$name" delivery/permissions.txt; done
+          if grep -E 'uses-permission' delivery/permissions.txt | grep -vE "android.permission.(INTERNET|ACCESS_NETWORK_STATE|POST_NOTIFICATIONS)'"; then echo "Unexpected permission"; exit 1; fi
+          "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | tee "$RUNNER_TEMP/manifest.txt"
+          grep -F "BIND_JOB_SERVICE" "$RUNNER_TEMP/manifest.txt"
+          sha256sum "$APK" > delivery/SHA256SUMS.txt
+      - name: Upload candidate APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sefa-Gorev-Atolyesi-v0.2-APK
+          path: sefa-gorev-atolyesi/delivery/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enable KVM for emulator
+        run: |
+          test -e /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-sefa-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 16 install / launch / safe disabled controls
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install sefa-gorev-atolyesi/delivery/Sefa-Gorev-Atolyesi-v0.2.apk
+            adb shell am start -W -n com.sefa.gorevatolyesi.v02/com.sefa.gorevatolyesi.MainActivity | tee /tmp/sefa-launch.txt
+            grep -F 'Status: ok' /tmp/sefa-launch.txt
+            adb shell pidof com.sefa.gorevatolyesi.v02
+            adb shell uiautomator dump /sdcard/sefa-screen.xml
+            adb pull /sdcard/sefa-screen.xml /tmp/sefa-screen.xml
+            grep -F 'Tek dokunuşla çalışma' /tmp/sefa-screen.xml
+            W=$(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | cut -dx -f1)
+            H=$(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | cut -dx -f2)
+            for i in 1 2 3; do
+              adb shell input swipe $((W/2)) $((H*4/5)) $((W/2)) $((H/5)) 600
+              adb shell uiautomator dump /sdcard/sefa-controls.xml
+              adb pull /sdcard/sefa-controls.xml /tmp/sefa-controls-$i.xml
+            done
+            python -c 'import glob,xml.etree.ElementTree as E; nodes=[n for f in glob.glob("/tmp/sefa-controls-*.xml") for n in E.parse(f).iter("node")]; assert any("Başlat" in n.attrib.get("text","") and n.attrib.get("enabled")=="false" for n in nodes), "Unverified start must be disabled"'
