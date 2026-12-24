@@ -1,118 +1,92 @@
 package com.sefa.gorevatolyesi;
-
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
-import android.content.Intent;
-import android.graphics.Color;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Bundle;
-import android.view.Gravity;
+import android.net.Uri;
+import android.os.*;
 import android.view.View;
-import android.view.WindowInsets;
 import android.widget.*;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.util.HashSet;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
-    private static final int BG=0xff0d1726, CARD=0xff1b2b3c, BLUE=0xff3f92df, LIGHT=0xffeaf3ff,
-        MUTED=0xffb5c8da,GREEN=0xff50d29b, AMBER=0xfff1bd68;
-    private TaskQueue queue=new TaskQueue();
-    private LinearLayout content;
-    private String loadError="";
-    @Override public void onCreate(Bundle state){
-        super.onCreate(state);
-        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        load();render();
-    }
-    private int dp(float x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
-    private GradientDrawable bg(int c,int radius){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(radius));return g;}
-    private TextView label(String s,int size,int color,boolean bold){
-        TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(null, Typeface.BOLD);v.setPadding(0,dp(3),0,dp(3));return v;
-    }
-    private void space(LinearLayout p,int h){View v=new View(this);p.addView(v,new LinearLayout.LayoutParams(1,dp(h)));}
-    private LinearLayout card(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);v.setPadding(dp(16),dp(12),dp(16),dp(12));v.setBackground(bg(CARD,15));content.addView(v,new LinearLayout.LayoutParams(-1,-2));space(content,12);return v;}
-    private void button(LinearLayout parent,String s,boolean enabled,Runnable r){
-        Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(LIGHT);b.setBackground(bg(enabled?0xff285781:0xff344354,10));b.setEnabled(enabled);b.setMinHeight(dp(48));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.setMargins(0,dp(5),0,dp(5));parent.addView(b,p);b.setOnClickListener(v->{try{r.run();}catch(Exception e){toast(e.getMessage());}});
-    }
-    private void toast(String s){Toast.makeText(this,s==null?"İşlem tamamlanamadı.":s,Toast.LENGTH_SHORT).show();}
-    private void persist(){
-        try{if(!getSharedPreferences("queue",MODE_PRIVATE).edit().putString("state",encode().toString()).commit()) throw new IllegalStateException("Yerel kayıt başarısız.");}catch(Exception e){throw new IllegalStateException("Yerel kayıt başarısız: "+e.getMessage());}
-    }
-    private JSONObject encode() throws Exception {
-        JSONObject o=new JSONObject();o.put("version",1);o.put("project",queue.project);o.put("repo",queue.repo);o.put("constraints",queue.constraints);o.put("paused",queue.paused);
-        JSONArray a=new JSONArray();for(TaskQueue.Task t:queue.tasks){JSONObject j=new JSONObject();j.put("id",t.id);j.put("title",t.title);j.put("status",t.status.name());j.put("tests",t.tests);j.put("commit",t.commit);j.put("notes",t.notes);a.put(j);}o.put("tasks",a);return o;
-    }
-    private TaskQueue decode(String text) throws Exception {
-        JSONObject o=new JSONObject(text);if(o.getInt("version")!=1)throw new IllegalArgumentException("Desteklenmeyen yedek sürümü.");
-        TaskQueue q=new TaskQueue();q.project=o.getString("project");q.repo=o.getString("repo");q.constraints=o.getString("constraints");q.paused=o.getBoolean("paused");
-        JSONArray a=o.getJSONArray("tasks");if(a.length()>200)throw new IllegalArgumentException("En fazla 200 görev.");
-        boolean encounteredPending=false, activeFound=false;HashSet<String> ids=new HashSet<>();
-        for(int i=0;i<a.length();i++){JSONObject j=a.getJSONObject(i);TaskQueue.Task t=new TaskQueue.Task(j.getString("id"),j.getString("title"));
-            if(!ids.add(t.id))throw new IllegalArgumentException("Tekrarlanan görev kimliği.");
-            t.status=TaskQueue.Status.valueOf(j.getString("status"));t.tests=j.optString("tests");t.commit=j.optString("commit");t.notes=j.optString("notes");
-            if(t.status==TaskQueue.Status.PASSED){if(encounteredPending||t.tests.trim().isEmpty()||!t.commit.matches("[0-9a-fA-F]{7,40}"))throw new IllegalArgumentException("Geçersiz test/geçiş zinciri.");}
-            else{if(t.status!=TaskQueue.Status.WAITING){if(encounteredPending||activeFound)throw new IllegalArgumentException("Birden fazla etkin görev.");activeFound=true;}encounteredPending=true;}q.tasks.add(t);
-        }return q;
-    }
-    private void load(){
-        String raw=getSharedPreferences("queue",MODE_PRIVATE).getString("state","");
-        if(!raw.isEmpty())try{queue=decode(raw);}catch(Exception e){loadError="Mevcut kayıt okunamadı; üzerine yazılmadı.";}
-    }
-    private void changed(){persist();render();}
-    private String stateName(TaskQueue.Status s){switch(s){case WAITING:return "Hazır";case RUNNING:return "Sonuç bekleniyor";case PASSED:return "Test raporu kabul edildi";case FAILED:return "Test başarısız";case BLOCKED:return "Engellendi";default:return s.name();}}
-    private void render(){
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
-        content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(18),dp(18),dp(18),dp(24));scroll.addView(content);
-        scroll.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets.consumeSystemWindowInsets();});setContentView(scroll);scroll.requestApplyInsets();
-        content.addView(label("SEFA  /  GÖREV ATÖLYESİ",13,BLUE,true));content.addView(label("Güvenli geliştirme kuyruğu",26,LIGHT,true));
-        content.addView(label("Testi geçmeden sıradaki göreve geçme.",14,MUTED,false));space(content,12);
-        if(!loadError.isEmpty()){content.addView(label(loadError,16,AMBER,true));return;}
-        LinearLayout header=card();header.addView(label(queue.project.trim().isEmpty()?"Proje henüz seçilmedi":queue.project,22,LIGHT,true));
-        header.addView(label(queue.repo.trim().isEmpty()?"Depo: belirlenmedi":queue.repo,14,MUTED,false));
-        header.addView(label(queue.completed()+" / "+queue.tasks.size()+" görev tamamlandı",17,GREEN,true));
-        ProgressBar pb=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);pb.setMax(Math.max(1,queue.tasks.size()));pb.setProgress(queue.completed());header.addView(pb,new LinearLayout.LayoutParams(-1,dp(12)));space(header,8);
-        button(header,"Proje ayarları",queue.next()==null||queue.next().status==TaskQueue.Status.WAITING,this::projectDialog);
-        TaskQueue.Task t=queue.next();LinearLayout active=card();active.addView(label(queue.paused?"DURAKLATILDI":"SIRADAKİ GÖREV",13,queue.paused?AMBER:BLUE,true));
-        if(t==null){active.addView(label(queue.tasks.isEmpty()?"Görev ekle ve başla":"Kuyruk tamamlandı",22,LIGHT,true));}
-        else{
-            active.addView(label(t.title,20,LIGHT,true));active.addView(label(stateName(t.status)+"  •  "+t.id,14,t.status==TaskQueue.Status.FAILED||t.status==TaskQueue.Status.BLOCKED?AMBER:MUTED,false));
-            if(!t.notes.isEmpty())active.addView(label(t.notes,14,MUTED,false));
-            button(active,"Görevi başlat / komutu hazırla",!queue.paused&&t.status==TaskQueue.Status.WAITING&&!queue.project.trim().isEmpty()&&!queue.repo.trim().isEmpty(),()->{queue.begin();changed();});
-            if(t.status==TaskQueue.Status.RUNNING){
-                active.addView(label("Komut hazırlanmıştır; otomatik olarak gönderilmez. Gönderme işlemini sen yaparsın.",14,MUTED,false));
-                button(active,"Sefa komutunu kopyala",!queue.paused,()->copy(queue.prompt()));
-                button(active,"Komutu paylaş",!queue.paused,()->share(queue.prompt()));
-                button(active,"Test sonucunu kaydet",true,()->resultDialog(t));
-            }
-            if(t.status==TaskQueue.Status.FAILED||t.status==TaskQueue.Status.BLOCKED)button(active,"Görevi yeniden aç (elle)",!queue.paused,()->{queue.retry();changed();});
-        }
-        button(active,queue.paused?"Kuyruğa devam et":"Kuyruğu duraklat",true,()->{queue.paused=!queue.paused;changed();});
-        LinearLayout plan=card();plan.addView(label("YOL HARİTASI",14,BLUE,true));
-        for(TaskQueue.Task task:queue.tasks){plan.addView(label((task.status==TaskQueue.Status.PASSED?"✓ ":"• ")+task.title,16,task.status==TaskQueue.Status.PASSED?GREEN:LIGHT,true));plan.addView(label(stateName(task.status)+(task.commit.isEmpty()?"":"  •  "+task.commit),13,MUTED,false));space(plan,5);}
-        button(plan,"Yeni görev ekle",queue.tasks.size()<200,this::addDialog);
-        button(plan,"Satır satır yol haritası ekle",queue.tasks.size()<200,this::bulkDialog);
-        LinearLayout backup=card();backup.addView(label("YEDEK VE KONTROL",14,BLUE,true));backup.addView(label("Veriler cihazda kalır. Test ve commit kanıtları kullanıcı tarafından girilir; uygulama GitHub'a ya da ChatGPT'ye kendi başına erişmez.",14,MUTED,false));
-        button(backup,"Yerel JSON yedeğini paylaş",true,()->{try{share(encode().toString(2));}catch(Exception e){throw new IllegalStateException(e);}});
-        button(backup,"Yedek içe aktar",queue.tasks.isEmpty(),this::importDialog);
-        content.addView(label("v0.1 • 0 izin • çevrimdışı görev yönetimi",12,MUTED,false));
-    }
-    private void copy(String s){((ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Sefa görev",s));toast("Kopyalandı. İlgili sohbete yapıştır.");}
-    private void share(String s){Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,s);startActivity(Intent.createChooser(i,"Paylaş"));}
-    private EditText field(String hint,String value){EditText e=new EditText(this);e.setHint(hint);e.setText(value);e.setTextColor(LIGHT);e.setHintTextColor(MUTED);return e;}
-    private LinearLayout dialogBody(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(20),dp(8),dp(20),dp(10));return l;}
-    private void projectDialog(){LinearLayout l=dialogBody();EditText p=field("Proje adı",queue.project),r=field("GitHub owner/depo",queue.repo),c=field("Koruma ve test kuralları",queue.constraints); l.addView(p);l.addView(r);l.addView(c);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("Proje ayarları").setView(l).setNegativeButton("İptal",null).setPositiveButton("Kaydet",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{String pn=p.getText().toString().trim(),rn=r.getText().toString().trim();if(pn.trim().isEmpty()||!rn.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Proje adı ve owner/depo gerekli.");return;}queue.project=pn;queue.repo=rn;queue.constraints=c.getText().toString().trim();changed();d.dismiss();}));d.show();}
-    private void addDialog(){EditText e=field("Görev açıklaması","");AlertDialog d=new AlertDialog.Builder(this).setTitle("Yeni görev").setView(e).setNegativeButton("İptal",null).setPositiveButton("Ekle",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{queue.add(e.getText().toString());changed();d.dismiss();}catch(Exception ex){toast(ex.getMessage());}}));d.show();}
-    private void bulkDialog(){EditText e=field("Her satıra bir görev yaz","");e.setMinLines(5);AlertDialog d=new AlertDialog.Builder(this).setTitle("Yol haritası").setView(e).setNegativeButton("İptal",null).setPositiveButton("Ekle",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{String[] lines=e.getText().toString().split("\\R");int n=0;for(String s:lines)if(!s.trim().isEmpty())n++;if(n==0||queue.tasks.size()+n>200){toast("1–200 görev sınırını kontrol et.");return;}for(String s:lines)if(!s.trim().isEmpty())queue.add(s);changed();d.dismiss();}));d.show();}
-    private void resultDialog(TaskQueue.Task t){EditText e=field("Sefa'nın yapılandırılmış sonuç raporunu buraya yapıştır","GOREV_ID="+t.id+"\nDURUM=\nTEST=\nCOMMIT=\nNOT=");e.setMinLines(7);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("Test kapısı • rapor doğrulama").setView(e).setNegativeButton("İptal",null).setPositiveButton("Sonucu kaydet",null).create();
-        d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{queue.parseResult(e.getText().toString());changed();d.dismiss();toast(t.status==TaskQueue.Status.PASSED?"Görev tamamlandı; sıradaki görev hazır.":"Kuyruk bu görevde durdu.");}catch(Exception ex){toast(ex.getMessage());}}));d.show();}
-    private void importDialog(){EditText e=field("JSON yedeğini yapıştır","");e.setMinLines(5);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle("Yedek içe aktar").setView(e).setNegativeButton("İptal",null).setPositiveButton("Doğrula ve yükle",null).create();
-        d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{TaskQueue imported=decode(e.getText().toString());queue=imported;changed();d.dismiss();}catch(Exception ex){toast(ex.getMessage());}}));d.show();}
+  static final int BG=0xff0b1421,CARD=0xff19293a,LIGHT=0xffedf5ff,MUTED=0xffb7c9da,BLUE=0xff5caaf8,GREEN=0xff53dca1,AMBER=0xfff4c46f;
+  final ExecutorService io=Executors.newSingleThreadExecutor();
+  LinearLayout root;TextView connection,progress,detail;Spinner projects;EditText minutes,tasks;Button play,pause,resume,stop,refresh,test;
+  JSONObject state;boolean busy=false; volatile boolean destroyed=false,authCancelled=false;String authHint="";
+  SharedPreferences p(){return SecretStore.prefs(this);}
+  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+  GradientDrawable round(int color){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(14));return g;}
+  TextView text(LinearLayout box,String t,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(null,Typeface.BOLD);v.setPadding(0,dp(4),0,dp(4));box.addView(v);return v;}
+  LinearLayout card(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(16),dp(14),dp(16),dp(14));l.setBackground(round(CARD));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(12));root.addView(l,lp);return l;}
+  Button btn(LinearLayout box,String s,Runnable click){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(LIGHT);b.setBackground(round(0xff285981));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));lp.setMargins(0,dp(5),0,dp(5));box.addView(b,lp);b.setOnClickListener(v->click.run());return b;}
+  EditText field(LinearLayout box,String hint,String val,boolean numeric){EditText e=new EditText(this);e.setHint(hint);e.setText(val);e.setTextColor(LIGHT);e.setHintTextColor(MUTED);e.setSingleLine();if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);box.addView(e);return e;}
+  void message(String s){detail.setText(s);}
+  @Override public void onCreate(Bundle saved){super.onCreate(saved);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
+    root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(18),dp(18),dp(22));scroll.addView(root);setContentView(scroll);
+    scroll.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i.consumeSystemWindowInsets();});scroll.requestApplyInsets();
+    text(root,"SEFA / GÖREV ATÖLYESİ",13,BLUE,true);text(root,"Tek dokunuşla çalışma",28,LIGHT,true);text(root,"Yol haritası Sefa'da. Telefon sadece kumanda.",14,MUTED,false);
+    LinearLayout a=card();connection=text(a,"Bağlantı kurulmadı",18,AMBER,true);btn(a,"Bağlantı ayarları",this::settings);btn(a,"GitHub ile güvenli yetkilendir",this::authorize);btn(a,"Oturumu kapat",()->{if(busy)return;SecretStore.clear(this);StatusJob.configure(this,false);state=null;show();message("Yerel oturum silindi.");});
+    LinearLayout b=card();progress=text(b,"Henüz doğrulanmış çalışma yok",22,LIGHT,true);detail=text(b,"Canlı kontrol kanalı hazır olmadan Başlat etkinleşmez.",14,MUTED,false);refresh=btn(b,"Durumu yenile",this::refresh);test=btn(b,"Bağlantıyı dene (zararsız)",this::testSignal);
+    LinearLayout c=card();text(c,"ONAYLI PROJE",14,BLUE,true);projects=new Spinner(this);c.addView(projects);text(c,"Çalışma süresi (dakika, 1–600)",14,MUTED,false);minutes=field(c,"Dakika","300",true);text(c,"En fazla tamamlanacak görev (1–200)",14,MUTED,false);tasks=field(c,"Görev","89",true);
+    play=btn(c,"▶ Başlat",()->send(ControlProtocol.Action.START));pause=btn(c,"Ⅱ Duraklat",()->send(ControlProtocol.Action.PAUSE));resume=btn(c,"▶ Devam et",()->send(ControlProtocol.Action.RESUME));stop=btn(c,"■ Durdur",()->send(ControlProtocol.Action.STOP));
+    LinearLayout d=card();btn(d,"Arka plan sonuç bildirimlerini aç",()->{if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);}else enableNotifications();});btn(d,"Arka plan bildirimlerini kapat",()->{StatusJob.configure(this,false);message("Arka plan eşitlemesi kapatıldı.");});
+    text(root,"v0.2 aday • Canlı durum doğrulanmadan otomatik iş yok.",12,MUTED,false);
+    show();
+  }
+  @Override protected void onResume(){super.onResume();if(detail!=null&&!busy&&!p().getBoolean("test",true)&&p().contains("token_enc"))refresh();}
+  @Override protected void onDestroy(){destroyed=true;io.shutdownNow();super.onDestroy();}
+  void enableNotifications(){if(p().getBoolean("test",true)){message("Canlı özel kontrol deposu gerekli.");return;}StatusJob.configure(this,true);message("Bildirim eşitlemesi açıldı; Android zamanlaması anlık değildir.");}
+  @Override public void onRequestPermissionsResult(int r,String[] perms,int[] g){super.onRequestPermissionsResult(r,perms,g);if(r==7&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)enableNotifications();}
+  void settings(){if(busy)return;LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),dp(8));
+    EditText id=field(box,"GitHub App client ID (gizli değil)",p().getString("client_id",""),false),repo=field(box,"Özel kontrol deposu",p().getString("repo",GithubBridge.SANDBOX),false),pr=field(box,"Kontrol PR no",Integer.toString(p().getInt("pr",1)),true);CheckBox sandbox=new CheckBox(this);sandbox.setText("Yalnız bağlantı testi");sandbox.setChecked(p().getBoolean("test",true));box.addView(sandbox);
+    AlertDialog d=new AlertDialog.Builder(this).setTitle("Bağlantı ayarları").setView(box).setNegativeButton("İptal",null).setPositiveButton("Kaydet",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{String ci=id.getText().toString().trim(),r=repo.getText().toString().trim();int n=Integer.parseInt(pr.getText().toString());boolean t=sandbox.isChecked();if(t){r=GithubBridge.SANDBOX;n=GithubBridge.SANDBOX_PR;}if(!ci.matches("[A-Za-z0-9_]{8,100}")||!ControlProtocol.validRepo(r)||n<1)throw new IllegalArgumentException("Client ID, depo ve PR gerekli.");
+      StatusJob.configure(this,false);SecretStore.clear(this);p().edit().putString("client_id",ci).putString("repo",r).putInt("pr",n).putBoolean("test",t).remove("last_state").remove("last_seq").remove("pending_nonce").remove("last_status").remove("last_completed").remove("last_run").commit();state=null;show();d.dismiss();message("Ayarlandı. GitHub ile yetkilendir.");
+    }catch(Exception e){Toast.makeText(this,"Ayarları kontrol et.",Toast.LENGTH_SHORT).show();}}));d.show();}
+  String token()throws Exception{String t=SecretStore.load(this);if(t==null)throw new Exception("GitHub yetkilendirmesi gerekli.");return t;}
+  interface Work{void run()throws Exception;}
+  void run(Work w){if(busy)return;busy=true;show();io.submit(()->{try{w.run();}catch(Exception e){String msg=e instanceof GithubBridge.HttpFailure?e.getMessage():"Bağlantı ya da doğrulama tamamlanamadı.";post(()->message(msg));}finally{post(()->{busy=false;show();});}});}
+  void post(Runnable r){runOnUiThread(()->{if(!destroyed)r.run();});}
+  void authorize(){String id=p().getString("client_id","");if(id.isEmpty()){settings();return;}authCancelled=false;run(()->{
+    JSONObject d=GithubBridge.device(id);String code=d.getString("user_code"),device=d.getString("device_code"),url=d.getString("verification_uri");if(!"https://github.com/login/device".equals(url))throw new Exception("Yetkilendirme adresi geçersiz.");
+    long end=System.currentTimeMillis()+Math.min(d.getInt("expires_in"),900)*1000L;int interval=Math.max(5,d.getInt("interval"));
+    post(()->{authHint="GitHub kodu: "+code;message(authHint+" • yalnız GitHub sayfasına gir.");new AlertDialog.Builder(this).setTitle("GitHub bağlantısı").setMessage("GitHub'da yalnız bu uygulama için doğrula. Kod: "+code).setPositiveButton("GitHub'ı aç",(a,b)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)))).setNegativeButton("İptal",(a,b)->authCancelled=true).setOnCancelListener(a->authCancelled=true).show();});
+    while(System.currentTimeMillis()<end&&!authCancelled&&!Thread.currentThread().isInterrupted()){
+      Thread.sleep(interval*1000L);if(authCancelled||destroyed)return;JSONObject t=GithubBridge.token(id,device);String err=t.optString("error");
+      if("authorization_pending".equals(err))continue;if("slow_down".equals(err)){interval+=5;continue;}if(!err.isEmpty())throw new Exception("Yetkilendirme tamamlanamadı.");
+      String access=t.getString("access_token");long expires=t.optLong("expires_in",0);if(expires<=0)throw new Exception("Yalnız süreli uygulama oturumu desteklenir.");
+      GithubBridge.verifyTarget(p().getString("repo",""),p().getInt("pr",0),access,p().getBoolean("test",true));SecretStore.save(this,access,System.currentTimeMillis()+Math.min(expires,28800)*1000);
+      post(()->{authHint="";message("Yetkilendirme tamamlandı. Bağlantıyı dene veya durumu yenile.");});return;
+    }throw new Exception("Yetkilendirme süresi doldu.");
+  });}
+  void refresh(){if(p().getBoolean("test",true)){message("Test modunda canlı görev durumu yok.");return;}run(()->{JSONObject s=GithubBridge.state(p().getString("repo",""),p().getInt("pr",0),token());StatusJob.accept(this,s,false);post(()->{state=s;message("Son doğrulanmış uzak kayıt: "+s.optString("updated_at"));});});}
+  void testSignal(){if(!p().getBoolean("test",true)){message("Test için güvenli test kanalını seç.");return;}run(()->{String u=UUID.randomUUID().toString();long id=GithubBridge.send(GithubBridge.SANDBOX,1,token(),ControlProtocol.command(ControlProtocol.Action.TEST,null,0,null,0,0,u),true);post(()->message("Test sinyali GitHub'a yazıldı (#"+id+"). Sefa'nın alması ayrı doğrulanır."));});}
+  void send(ControlProtocol.Action a){if(busy||state==null||p().getBoolean("test",true))return;try{
+    String repo=p().getString("repo","");int pr=p().getInt("pr",0);JSONObject shown=state;
+    int pos=projects.getSelectedItemPosition();JSONArray arr=shown.getJSONArray("projects");if(arr.length()==0)throw new Exception("Onaylı proje yok.");
+    JSONObject selected=arr.getJSONObject(Math.max(0,pos));String proj=a==ControlProtocol.Action.START?selected.getString("id"):shown.getString("active_project");int rev=a==ControlProtocol.Action.START?selected.getInt("revision"):shown.getInt("active_revision");
+    String runId=a==ControlProtocol.Action.START?UUID.randomUUID().toString():shown.getString("run_id");
+    int m=a==ControlProtocol.Action.START?Integer.parseInt(minutes.getText().toString()):a==ControlProtocol.Action.RESUME?shown.getInt("limit_minutes"):0;
+    int n=a==ControlProtocol.Action.START?Integer.parseInt(tasks.getText().toString()):a==ControlProtocol.Action.RESUME?shown.getInt("limit_tasks"):0;
+    String nonce=UUID.randomUUID().toString(),command=ControlProtocol.command(a,proj,rev,runId,m,n,nonce);
+    run(()->{String t=token();JSONObject live=GithubBridge.state(repo,pr,t);if(live.getLong("sequence")!=shown.getLong("sequence")||!ControlProtocol.allowed(a,ControlProtocol.State.valueOf(live.getString("status"))))throw new Exception("Durum değişti; yenile.");
+      if(!p().getString("pending_nonce","").isEmpty())throw new Exception("Önceki komut sonucu belirsiz.");
+      // Record before POST; do not blindly retry an uncertain write.
+      if(!p().edit().putString("pending_nonce",nonce).commit())throw new Exception("Yerel kayıt başarısız.");
+      long id=GithubBridge.send(repo,pr,t,command,false);post(()->{state=null;message("Komut GitHub'a ulaştı (#"+id+"). Sefa onayı için durum yenile.");});
+    });
+  }catch(Exception e){message("Onaylı proje, oturum ve 1–600 dakika / 1–200 görev gerekli.");}}
+  void show(){if(projects==null)return;boolean sandbox=p().getBoolean("test",true),auth=p().getLong("token_exp",0)>System.currentTimeMillis()&&p().contains("token_enc");
+    connection.setText((sandbox?"TEST KANALI":"ÖZEL KONTROL")+" • "+(auth?"Yerel oturum mevcut":"Yetkilendirme gerekli")+(busy?" • İşlem sürüyor":""));
+    boolean verified=state!=null&&!sandbox&&!busy&&auth&&p().getString("pending_nonce","").isEmpty();
+    refresh.setEnabled(!busy&&auth&&!sandbox);test.setEnabled(!busy&&auth&&sandbox);
+    ControlProtocol.State ss=ControlProtocol.State.IDLE;ArrayList<String> names=new ArrayList<>();int prior=projects.getSelectedItemPosition();
+    if(state!=null)try{ss=ControlProtocol.State.valueOf(state.getString("status"));JSONArray list=state.getJSONArray("projects");for(int i=0;i<list.length();i++)names.add(list.getJSONObject(i).getString("title"));progress.setText(state.getString("status")+" • "+state.getInt("completed")+"/"+state.getInt("total")+" görev");}catch(Exception e){verified=false;}
+    if(state==null){progress.setText("Henüz doğrulanmış çalışma yok");try{String old=p().getString("last_state","");if(!old.isEmpty()){JSONObject s=new JSONObject(old);progress.setText("Son kayıt (eski): "+s.getString("status")+" • "+s.getInt("completed")+"/"+s.getInt("total"));}}catch(Exception ignored){}}
+    if(names.isEmpty()){names.add("Sefa'nın onaylı projesi bekleniyor");verified=false;}ArrayAdapter<String> ad=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names);projects.setAdapter(ad);if(prior>=0&&prior<names.size())projects.setSelection(prior);
+    play.setEnabled(verified&&ControlProtocol.allowed(ControlProtocol.Action.START,ss));pause.setEnabled(verified&&ControlProtocol.allowed(ControlProtocol.Action.PAUSE,ss));resume.setEnabled(verified&&ControlProtocol.allowed(ControlProtocol.Action.RESUME,ss));stop.setEnabled(verified&&ControlProtocol.allowed(ControlProtocol.Action.STOP,ss));
+  }
 }
