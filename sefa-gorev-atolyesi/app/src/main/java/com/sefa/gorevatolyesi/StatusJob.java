@@ -23,7 +23,7 @@ public class StatusJob extends JobService {
     String status=state.getString("status"),old=p.getString("last_status","");
     int oldCompleted=p.getInt("last_completed",0);
     String run=state.optString("run_id"),oldRun=p.getString("last_run","");
-    boolean changed=seq>prev&&(completed>oldCompleted&&run.equals(oldRun)||!status.equals(old)&&("DONE".equals(status)||"BLOCKED".equals(status)||"STOPPED".equals(status)||"PAUSED".equals(status)));
+    boolean changed=UiStatus.notifyChange(seq,prev,status,old,run,oldRun,completed,oldCompleted);
     android.content.SharedPreferences.Editor e=p.edit().putLong("last_seq",seq).putString("last_status",status).putInt("last_completed",completed).putString("last_run",run).putString("last_state",state.toString());
     if(state.optString("last_command_nonce").equals(p.getString("pending_nonce","")))e.remove("pending_nonce");
     e.apply();
